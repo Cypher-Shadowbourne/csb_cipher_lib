@@ -46,9 +46,18 @@ class Shadowbourne:
     def generate_sbox(self, key: bytes) -> list:
         """Generate a 256-byte S-box based on the key."""
         sbox = list(range(256))
+
+        # Expand key to avoid repeated modulo operations
+        # This is faster than key[i % len(key)] inside the loop
+        key_len = len(key)
+        if key_len < 256:
+            expanded_key = (key * ((256 // key_len) + 1))[:256]
+        else:
+            expanded_key = key
+
         j = 0
         for i in range(256):
-            j = (j + sbox[i] + key[i % len(key)]) % 256
+            j = (j + sbox[i] + expanded_key[i]) % 256
             sbox[i], sbox[j] = sbox[j], sbox[i]
         return sbox
         
