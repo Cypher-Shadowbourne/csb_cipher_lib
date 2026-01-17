@@ -70,11 +70,7 @@ class Shadowbourne:
             derived_key = temp_key
         return subkeys
     
-    def F(self, x: bytes, subkey: bytes) -> bytes:
-        """
-        Round function with S-box substitution, rotations, and diffusion.
-        """
-        x_int = int.from_bytes(x, 'big')
+    def _F_int(self, x_int: int, subkey: bytes) -> int:
         subkey_int = int.from_bytes(subkey[:self.half_block], 'big')
         result = x_int ^ subkey_int
 
@@ -86,16 +82,28 @@ class Shadowbourne:
         result = int.from_bytes(substituted, 'big')
 
         # Rotations and addition
-        rotate_amount1 = (subkey[-1] % (self.half_block * 8 - 1)) + 1
-        rotate_amount2 = (subkey[-2] % (self.half_block * 8 - 1)) + 1
-        rotated1 = ((result << rotate_amount1) | (result >> ((self.half_block * 8) - rotate_amount1))) & ((1 << (self.half_block * 8)) - 1)
-        added = (rotated1 + subkey_int) & ((1 << (self.half_block * 8)) - 1)
-        rotated2 = ((added << rotate_amount2) | (added >> ((self.half_block * 8) - rotate_amount2))) & ((1 << (self.half_block * 8)) - 1)
+        bit_len = self.half_block * 8
+        mask = (1 << bit_len) - 1
+
+        rotate_amount1 = (subkey[-1] % (bit_len - 1)) + 1
+        rotate_amount2 = (subkey[-2] % (bit_len - 1)) + 1
+
+        rotated1 = ((result << rotate_amount1) | (result >> (bit_len - rotate_amount1))) & mask
+        added = (rotated1 + subkey_int) & mask
+        rotated2 = ((added << rotate_amount2) | (added >> (bit_len - rotate_amount2))) & mask
         final = rotated2 ^ (subkey_int >> 1)
         
         # Extra diffusion via an additional rotation
-        extra_rotate = (subkey[-3] % (self.half_block * 8 - 1)) + 1
-        extra = ((final << extra_rotate) | (final >> ((self.half_block * 8) - extra_rotate))) & ((1 << (self.half_block * 8)) - 1)
+        extra_rotate = (subkey[-3] % (bit_len - 1)) + 1
+        extra = ((final << extra_rotate) | (final >> (bit_len - extra_rotate))) & mask
+        return extra
+
+    def F(self, x: bytes, subkey: bytes) -> bytes:
+        """
+        Round function with S-box substitution, rotations, and diffusion.
+        """
+        x_int = int.from_bytes(x, 'big')
+        extra = self._F_int(x_int, subkey)
         return extra.to_bytes(self.half_block, 'big')
     
     def encrypt_block(self, block: bytes) -> bytes:
@@ -104,12 +112,16 @@ class Shadowbourne:
             raise ValueError(f"Block must be {self.block_size} bytes long")
         L = block[:self.half_block]
         R = block[self.half_block:]
+
+        L_int = int.from_bytes(L, 'big')
+        R_int = int.from_bytes(R, 'big')
+
         for subkey in self.subkeys:
-            f_output = self.F(R, subkey)
-            temp = bytes(a ^ b for a, b in zip(L, f_output))
-            L, R = R, temp
+            f_output_int = self._F_int(R_int, subkey)
+            L_int, R_int = R_int, L_int ^ f_output_int
+
         # Final swap
-        return R + L
+        return R_int.to_bytes(self.half_block, 'big') + L_int.to_bytes(self.half_block, 'big')
     
     def decrypt_block(self, block: bytes) -> bytes:
         """Decrypt a single block using the Feistel network."""
@@ -117,10 +129,15 @@ class Shadowbourne:
             raise ValueError(f"Block must be {self.block_size} bytes long")
         L = block[self.half_block:]
         R = block[:self.half_block]
+
+        L_int = int.from_bytes(L, 'big')
+        R_int = int.from_bytes(R, 'big')
+
         for subkey in reversed(self.subkeys):
-            temp = bytes(a ^ b for a, b in zip(R, self.F(L, subkey)))
-            R, L = L, temp
-        return L + R
+            f_output_int = self._F_int(L_int, subkey)
+            R_int, L_int = L_int, R_int ^ f_output_int
+
+        return L_int.to_bytes(self.half_block, 'big') + R_int.to_bytes(self.half_block, 'big')
     
     def pad(self, data: bytes) -> bytes:
         """Apply PKCS#7 padding."""
@@ -285,8 +302,11 @@ class Shadowbourne:
             block = plaintext[i:i+self.block_size]
             counter_bytes = counter.to_bytes(self.block_size, 'big')
             keystream = self.encrypt_block(counter_bytes)
-            for j in range(len(block)):
-                ciphertext.append(block[j] ^ keystream[j])
+
+            block_int = int.from_bytes(block, 'big')
+            keystream_int = int.from_bytes(keystream[:len(block)], 'big')
+            ciphertext.extend((block_int ^ keystream_int).to_bytes(len(block), 'big'))
+
             counter += 1
         return bytes(ciphertext)
     
@@ -302,8 +322,11 @@ class Shadowbourne:
             block = ciphertext_body[i:i+self.block_size]
             counter_bytes = counter.to_bytes(self.block_size, 'big')
             keystream = self.encrypt_block(counter_bytes)
-            for j in range(len(block)):
-                plaintext.append(block[j] ^ keystream[j])
+
+            block_int = int.from_bytes(block, 'big')
+            keystream_int = int.from_bytes(keystream[:len(block)], 'big')
+            plaintext.extend((block_int ^ keystream_int).to_bytes(len(block), 'big'))
+
             counter += 1
         return bytes(plaintext)
     
@@ -340,8 +363,11 @@ class Shadowbourne:
             block = plaintext[i:i+self.block_size]
             counter_bytes = counter.to_bytes(self.block_size, 'big')
             keystream = self.encrypt_block(counter_bytes)
-            for j in range(len(block)):
-                ciphertext.append(block[j] ^ keystream[j])
+
+            block_int = int.from_bytes(block, 'big')
+            keystream_int = int.from_bytes(keystream[:len(block)], 'big')
+            ciphertext.extend((block_int ^ keystream_int).to_bytes(len(block), 'big'))
+
             counter += 1
         return bytes(ciphertext)
     
