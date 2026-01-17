@@ -285,8 +285,13 @@ class Shadowbourne:
             block = plaintext[i:i+self.block_size]
             counter_bytes = counter.to_bytes(self.block_size, 'big')
             keystream = self.encrypt_block(counter_bytes)
-            for j in range(len(block)):
-                ciphertext.append(block[j] ^ keystream[j])
+
+            # Optimized XOR
+            n = len(block)
+            x = int.from_bytes(block, 'big')
+            y = int.from_bytes(keystream[:n], 'big')
+            ciphertext.extend((x ^ y).to_bytes(n, 'big'))
+
             counter += 1
         return bytes(ciphertext)
     
@@ -302,8 +307,13 @@ class Shadowbourne:
             block = ciphertext_body[i:i+self.block_size]
             counter_bytes = counter.to_bytes(self.block_size, 'big')
             keystream = self.encrypt_block(counter_bytes)
-            for j in range(len(block)):
-                plaintext.append(block[j] ^ keystream[j])
+
+            # Optimized XOR
+            n = len(block)
+            x = int.from_bytes(block, 'big')
+            y = int.from_bytes(keystream[:n], 'big')
+            plaintext.extend((x ^ y).to_bytes(n, 'big'))
+
             counter += 1
         return bytes(plaintext)
     
@@ -340,8 +350,13 @@ class Shadowbourne:
             block = plaintext[i:i+self.block_size]
             counter_bytes = counter.to_bytes(self.block_size, 'big')
             keystream = self.encrypt_block(counter_bytes)
-            for j in range(len(block)):
-                ciphertext.append(block[j] ^ keystream[j])
+
+            # Optimized XOR
+            n = len(block)
+            x = int.from_bytes(block, 'big')
+            y = int.from_bytes(keystream[:n], 'big')
+            ciphertext.extend((x ^ y).to_bytes(n, 'big'))
+
             counter += 1
         return bytes(ciphertext)
     
